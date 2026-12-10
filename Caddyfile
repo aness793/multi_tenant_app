@@ -1,0 +1,21 @@
+# Caddy terminates TLS (automatic Let's Encrypt certificates) and forwards to the app.
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# HSTS belongs here, not in the app: it must only ever be sent over HTTPS.
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	reverse_proxy {
+		# Re-resolve "app" through Docker DNS so every replica gets traffic.
+		dynamic a {
+			name app
+			port 3000
+			refresh 5s
+		}
+		lb_policy least_conn
+		health_uri /readyz
+		health_interval 10s
+		# Caddy does NOT trust X-Forwarded-For sent by clients: it overwrites it with the real
+		# client address. The app's rate limiter relies on exactly that.
+	}
+}

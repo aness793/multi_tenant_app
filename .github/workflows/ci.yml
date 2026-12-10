@@ -1,0 +1,59 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres_dev_pw, POSTGRES_DB: app }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d app" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://app_user:app_dev_pw@127.0.0.1:5432/app
+      MIGRATION_DATABASE_URL: postgres://migrator:migrator_dev_pw@127.0.0.1:5432/app
+      REDIS_URL: redis://127.0.0.1:6379
+      BETTER_AUTH_SECRET: ci-secret-ci-secret-ci-secret-ci-secret-1234
+      APP_URL: http://localhost:3000
+      LOG_LEVEL: warn
+    steps:
+      # TIP: pin third-party actions to a full commit SHA instead of a tag (supply chain safety).
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Create roles (same script docker compose uses)
+        run: PGPASSWORD=postgres_dev_pw psql -h 127.0.0.1 -U postgres -d app -f docker/init/01-roles.sql
+      - run: npm run db:migrate
+      - name: RLS integration tests
+        run: npx vitest run tests/rls.test.ts
+      - run: npm run build
+      - name: End to end tests against the built app
+        run: |
+          npm start &
+          npx wait-on -t 60000 http-get://localhost:3000/readyz
+          npm run test:e2e
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2   # scans history for committed secrets
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm audit --omit=dev --audit-level=high
