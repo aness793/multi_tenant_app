@@ -1,6 +1,6 @@
 # Multi-tenant starter (Next.js, Postgres RLS, Better Auth)
 
-A small but production-shaped multi-tenant app. Its job is to be **read, understood, then rebuilt by you**.
+A small but production-shaped multi-tenant app.
 Every file has comments explaining the "why". This README explains how the pieces fit together.
 
 - [1. What you get](#1-what-you-get)
